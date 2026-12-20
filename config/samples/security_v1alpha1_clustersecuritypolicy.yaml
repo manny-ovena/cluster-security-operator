@@ -4,6 +4,9 @@ metadata:
   labels:
     app.kubernetes.io/name: cluster-security-operator
     app.kubernetes.io/managed-by: kustomize
-  name: clustersecuritypolicy-sample
+  name: restricted-workloads
 spec:
-  # TODO(user): Add fields here
+  nameSelector:
+    matchLabels:
+      app.kubernetes.io/name: cluster-security-operator
+  level: baseline

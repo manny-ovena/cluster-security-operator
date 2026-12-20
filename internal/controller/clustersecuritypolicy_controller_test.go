@@ -54,7 +54,14 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 						Name:      resourceName,
 						Namespace: resourceNamespace,
 					},
-					// TODO(user): Specify other spec details if needed.
+					Spec: securityv1alpha1.ClusterSecurityPolicySpec{
+						Level: "restricted",
+						NameSelector: metav1.LabelSelector{
+							MatchLabels: map[string]string{
+								"security.invariant.dev/managed": "true",
+							},
+						},
+					},
 				}
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
 			}

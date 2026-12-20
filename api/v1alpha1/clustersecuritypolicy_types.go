@@ -26,14 +26,12 @@ import (
 
 // ClusterSecurityPolicySpec defines the desired state of ClusterSecurityPolicy
 type ClusterSecurityPolicySpec struct {
-	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-	// The following markers will use OpenAPI v3 schema to validate the value
-	// More info: https://book.kubebuilder.io/reference/markers/crd-validation.html
+	// +required
+	NameSelector metav1.LabelSelector `json:"nameSelector"`
 
-	// foo is an example field of ClusterSecurityPolicy. Edit clustersecuritypolicy_types.go to remove/update
-	// +optional
-	Foo *string `json:"foo,omitempty"`
+	// +kubebuilder:validation:Enum=baseline;restricted
+	// +required
+	Level string `json:"level,omitempty"`
 }
 
 // ClusterSecurityPolicyStatus defines the observed state of ClusterSecurityPolicy.
