@@ -1,0 +1,9 @@
+apiVersion: security.invariant.dev/v1alpha1
+kind: ClusterSecurityPolicy
+metadata:
+  labels:
+    app.kubernetes.io/name: cluster-security-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: clustersecuritypolicy-sample
+spec:
+  # TODO(user): Add fields here
