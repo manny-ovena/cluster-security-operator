@@ -19,10 +19,12 @@ package controller
 import (
 	"context"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	securityv1alpha1 "github.com/invariant-solutions-ai/cluster-security-operator/api/v1alpha1"
 )
@@ -36,6 +38,7 @@ type ClusterSecurityPolicyReconciler struct {
 // +kubebuilder:rbac:groups=security.invariant.dev,resources=clustersecuritypolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=security.invariant.dev,resources=clustersecuritypolicies/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=security.invariant.dev,resources=clustersecuritypolicies/finalizers,verbs=update
+// +kubebuilder:rbac:groups=security.invariant.dev,resources=namespaces,verbs=get;list
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -47,9 +50,30 @@ type ClusterSecurityPolicyReconciler struct {
 // For more details, check Reconcile and its Result here:
 // - https://pkg.go.dev/sigs.k8s.io/controller-runtime@v0.25.0/pkg/reconcile
 func (r *ClusterSecurityPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	_ = logf.FromContext(ctx)
+	logger := log.FromContext(ctx)
 
-	// TODO(user): your logic here
+	policy := &securityv1alpha1.ClusterSecurityPolicy{}
+	if err := r.Get(ctx, req.NamespacedName, policy); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+
+	selector, err := metav1.LabelSelectorAsSelector(
+		&policy.Spec.NamespaceSelector,
+	)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	namespaces := &corev1.NamespaceList{}
+	if err := r.List(ctx, namespaces, &client.ListOptions{
+		LabelSelector: selector,
+	}); err != nil {
+		return ctrl.Result{}, err
+	}
+
+	for _, ns := range namespaces.Items {
+		logger.Info("Namespace matched by ClusterSecurityPolicy", "namespace", ns.Name)
+	}
 
 	return ctrl.Result{}, nil
 }

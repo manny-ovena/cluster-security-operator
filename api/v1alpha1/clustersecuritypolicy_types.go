@@ -27,7 +27,7 @@ import (
 // ClusterSecurityPolicySpec defines the desired state of ClusterSecurityPolicy
 type ClusterSecurityPolicySpec struct {
 	// +required
-	NameSelector metav1.LabelSelector `json:"nameSelector"`
+	NamespaceSelector metav1.LabelSelector `json:"namespaceSelector"`
 
 	// +kubebuilder:validation:Enum=baseline;restricted
 	// +required

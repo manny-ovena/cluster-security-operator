@@ -56,7 +56,7 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 					},
 					Spec: securityv1alpha1.ClusterSecurityPolicySpec{
 						Level: "restricted",
-						NameSelector: metav1.LabelSelector{
+						NamespaceSelector: metav1.LabelSelector{
 							MatchLabels: map[string]string{
 								"security.invariant.dev/managed": "true",
 							},

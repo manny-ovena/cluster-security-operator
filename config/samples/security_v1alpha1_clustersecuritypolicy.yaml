@@ -6,7 +6,7 @@ metadata:
     app.kubernetes.io/managed-by: kustomize
   name: restricted-workloads
 spec:
-  nameSelector:
+  namespaceSelector:
     matchLabels:
       app.kubernetes.io/name: cluster-security-operator
   level: baseline
