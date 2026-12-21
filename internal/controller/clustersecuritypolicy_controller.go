@@ -38,7 +38,7 @@ type ClusterSecurityPolicyReconciler struct {
 // +kubebuilder:rbac:groups=security.invariant.dev,resources=clustersecuritypolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=security.invariant.dev,resources=clustersecuritypolicies/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=security.invariant.dev,resources=clustersecuritypolicies/finalizers,verbs=update
-// +kubebuilder:rbac:groups=security.invariant.dev,resources=namespaces,verbs=get;list
+// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -71,8 +71,21 @@ func (r *ClusterSecurityPolicyReconciler) Reconcile(ctx context.Context, req ctr
 		return ctrl.Result{}, err
 	}
 
+	const labelKey = "pod-security.kubernetes.io/enforce"
 	for _, ns := range namespaces.Items {
 		logger.Info("Namespace matched by ClusterSecurityPolicy", "namespace", ns.Name)
+		current := ns.Labels[labelKey]
+		desired := policy.Spec.Level
+		if current != desired {
+			logger.Info("Updating namespace label", "namespace", ns.Name, "current", current, "desired", desired)
+			if ns.Labels == nil {
+				ns.Labels = make(map[string]string)
+			}
+			ns.Labels[labelKey] = desired
+			if err := r.Update(ctx, &ns); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
 	}
 
 	return ctrl.Result{}, nil

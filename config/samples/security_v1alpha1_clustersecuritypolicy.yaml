@@ -8,5 +8,5 @@ metadata:
 spec:
   namespaceSelector:
     matchLabels:
-      app.kubernetes.io/name: cluster-security-operator
+      security.invariant.dev/managed: "true"
   level: baseline
