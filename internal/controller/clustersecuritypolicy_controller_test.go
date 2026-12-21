@@ -18,16 +18,21 @@ package controller
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	securityv1alpha1 "github.com/invariant-solutions-ai/cluster-security-operator/api/v1alpha1"
+
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
 var _ = Describe("ClusterSecurityPolicy Controller", func() {
@@ -89,6 +94,111 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 			Expect(err).NotTo(HaveOccurred())
 			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
 			// Example: If you expect a certain status condition after reconciliation, verify it here.
+		})
+		It("restores the security level after namespace drift", func() {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			const (
+				policyNamespace = "policy-watch-test"
+				targetNamespace = "security-watch-test"
+				policyName      = "restricted-workloads"
+				enforceLabel    = "pod-security.kubernetes.io/enforce"
+			)
+
+			// 1. Create a namespace to hold the namespaced policy CR.
+			policyNS := &corev1.Namespace{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: policyNamespace,
+				},
+			}
+			Expect(k8sClient.Create(ctx, policyNS)).To(Succeed())
+
+			// 2. Create the namespace the operator will secure.
+			targetNS := &corev1.Namespace{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: targetNamespace,
+					Labels: map[string]string{
+						"security.invariant.dev/managed": "true",
+						enforceLabel:                     "restricted",
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, targetNS)).To(Succeed())
+
+			// 3. Create the security policy.
+			policy := &securityv1alpha1.ClusterSecurityPolicy{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      policyName,
+					Namespace: policyNamespace,
+				},
+				Spec: securityv1alpha1.ClusterSecurityPolicySpec{
+					Level: "restricted",
+					NamespaceSelector: metav1.LabelSelector{
+						MatchLabels: map[string]string{
+							"security.invariant.dev/managed": "true",
+						},
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, policy)).To(Succeed())
+
+			// 4. Create a real controller manager.
+			mgr, err := ctrl.NewManager(cfg, ctrl.Options{
+				Scheme: k8sClient.Scheme(),
+				Metrics: metricsserver.Options{
+					BindAddress: "0",
+				},
+				HealthProbeBindAddress: "0",
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			reconciler := &ClusterSecurityPolicyReconciler{
+				Client: mgr.GetClient(),
+				Scheme: mgr.GetScheme(),
+			}
+
+			Expect(reconciler.SetupWithManager(mgr)).To(Succeed())
+
+			// 5. Start the manager and its watches.
+			managerErrors := make(chan error, 1)
+			go func() {
+				managerErrors <- mgr.Start(ctx)
+			}()
+
+			// Wait for the manager's cache to synchronize.
+			Eventually(func() bool {
+				return mgr.GetCache().WaitForCacheSync(ctx)
+			}, 10*time.Second, 100*time.Millisecond).Should(BeTrue())
+
+			// 6. Introduce drift using the direct test client.
+			Eventually(func(g Gomega) {
+				current := &corev1.Namespace{}
+				g.Expect(k8sClient.Get(
+					ctx,
+					types.NamespacedName{Name: targetNamespace},
+					current,
+				)).To(Succeed())
+
+				current.Labels[enforceLabel] = "baseline"
+				g.Expect(k8sClient.Update(ctx, current)).To(Succeed())
+			}, 5*time.Second, 100*time.Millisecond).Should(Succeed())
+
+			// 7. The watch should trigger reconciliation automatically.
+			Eventually(func(g Gomega) {
+				current := &corev1.Namespace{}
+				g.Expect(k8sClient.Get(
+					ctx,
+					types.NamespacedName{Name: targetNamespace},
+					current,
+				)).To(Succeed())
+
+				g.Expect(current.Labels[enforceLabel]).To(Equal("restricted"))
+			}, 10*time.Second, 100*time.Millisecond).Should(Succeed())
+
+			// Stop the manager before the test ends.
+			cancel()
+			Eventually(managerErrors, 5*time.Second).Should(Receive(BeNil()))
 		})
 	})
 })

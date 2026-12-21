@@ -12,6 +12,7 @@ rules:
   - get
   - list
   - patch
+  - watch
 - apiGroups:
   - security.invariant.dev
   resources:
