@@ -18,8 +18,10 @@ package controller
 
 import (
 	"context"
+	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -39,7 +41,7 @@ type ClusterSecurityPolicyReconciler struct {
 	Scheme *runtime.Scheme
 }
 
-// +kubebuilder:rbac:groups=security.invariant.dev,resources=clustersecuritypolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=security.invariant.dev,resources=clustersecuritypolicies,verbs=get;list;watch
 // +kubebuilder:rbac:groups=security.invariant.dev,resources=clustersecuritypolicies/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=security.invariant.dev,resources=clustersecuritypolicies/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;patch
@@ -75,6 +77,7 @@ func (r *ClusterSecurityPolicyReconciler) Reconcile(ctx context.Context, req ctr
 		return ctrl.Result{}, err
 	}
 
+	var compliantCount int32
 	const labelKey = "pod-security.kubernetes.io/enforce"
 	for _, ns := range namespaces.Items {
 		logger.Info("Namespace matched by ClusterSecurityPolicy", "namespace", ns.Name)
@@ -89,7 +92,45 @@ func (r *ClusterSecurityPolicyReconciler) Reconcile(ctx context.Context, req ctr
 			if err := r.Update(ctx, &ns); err != nil {
 				return ctrl.Result{}, err
 			}
+		} else {
+			compliantCount++
 		}
+	}
+
+	matchedCount := int32(len(namespaces.Items))
+	policy.Status.MatchedNamespaces = matchedCount
+	policy.Status.CompliantNamespaces = compliantCount
+	policy.Status.ObservedGeneration = policy.Generation
+
+	ready := matchedCount > 0 && compliantCount == matchedCount
+	status := metav1.ConditionFalse
+	reason := "NamespacesNotCompliant"
+	message := fmt.Sprintf(
+		"%d of %d namespaces are compliant",
+		compliantCount,
+		matchedCount,
+	)
+	if matchedCount == 0 {
+		reason = "NoMatchingNamespaces"
+		message = "No namespaces match the policy selector"
+	} else if ready {
+		status = metav1.ConditionTrue
+		reason = "ReconciliationSucceeded"
+		message = "All selected namespaces are compliant"
+	}
+
+	meta.SetStatusCondition(
+		&policy.Status.Conditions,
+		metav1.Condition{
+			Type:               "Ready",
+			Status:             status,
+			Reason:             reason,
+			Message:            message,
+			ObservedGeneration: policy.Generation,
+		},
+	)
+	if err := r.Status().Update(ctx, policy); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	return ctrl.Result{}, nil

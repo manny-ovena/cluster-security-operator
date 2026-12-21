@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -81,8 +82,23 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 			By("Cleanup the specific resource instance ClusterSecurityPolicy")
 			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
 		})
-		It("should successfully reconcile the resource", func() {
-			By("Reconciling the created resource")
+		It("should reconcile the policy and report compliant namespaces", func() {
+			By("Creating a namespace matching the policy selector")
+
+			namespace := &corev1.Namespace{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "security-status-test",
+					Labels: map[string]string{
+						"security.invariant.dev/managed":     "true",
+						"pod-security.kubernetes.io/enforce": "restricted",
+					},
+				},
+			}
+
+			Expect(k8sClient.Create(ctx, namespace)).To(Succeed())
+
+			By("Reconciling the created policy")
+
 			controllerReconciler := &ClusterSecurityPolicyReconciler{
 				Client: k8sClient,
 				Scheme: k8sClient.Scheme(),
@@ -92,8 +108,42 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 				NamespacedName: typeNamespacedName,
 			})
 			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
+
+			By("Retrieving the updated policy status")
+
+			updatedPolicy := &securityv1alpha1.ClusterSecurityPolicy{}
+
+			Expect(k8sClient.Get(
+				ctx,
+				typeNamespacedName,
+				updatedPolicy,
+			)).To(Succeed())
+
+			By("Verifying the namespace counts")
+
+			Expect(updatedPolicy.Status.MatchedNamespaces).To(Equal(int32(1)))
+			Expect(updatedPolicy.Status.CompliantNamespaces).To(Equal(int32(1)))
+
+			By("Verifying the observed generation")
+
+			Expect(updatedPolicy.Status.ObservedGeneration).To(
+				Equal(updatedPolicy.Generation),
+			)
+
+			By("Verifying the Ready condition")
+
+			readyCondition := meta.FindStatusCondition(
+				updatedPolicy.Status.Conditions,
+				"Ready",
+			)
+
+			Expect(readyCondition).NotTo(BeNil())
+			Expect(readyCondition.Status).To(Equal(metav1.ConditionTrue))
+			Expect(readyCondition.Reason).To(Equal("ReconciliationSucceeded"))
+			Expect(readyCondition.ObservedGeneration).To(
+				Equal(updatedPolicy.Generation),
+			)
+			Expect(updatedPolicy.Spec.Level).To(Equal("restricted"))
 		})
 		It("restores the security level after namespace drift", func() {
 			ctx, cancel := context.WithCancel(context.Background())

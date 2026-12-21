@@ -51,9 +51,26 @@ type ClusterSecurityPolicyStatus struct {
 	// - "Degraded": the resource failed to reach or maintain its desired state
 	//
 	// The status of each condition is one of True, False, or Unknown.
+
+	// ObservedGeneration is the latest generation processed.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// MatchedNamespaces is the number of selected namespaces.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MatchedNamespaces int32 `json:"matchedNamespaces,omitempty"`
+
+	// CompliantNamespaces is the number of compliant namespaces.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	CompliantNamespaces int32 `json:"compliantNamespaces,omitempty"`
+
+	// Conditions describe the current reconciliation status.
+	// +optional
 	// +listType=map
 	// +listMapKey=type
-	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
