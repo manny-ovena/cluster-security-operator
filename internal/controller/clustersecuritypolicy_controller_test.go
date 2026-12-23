@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -97,6 +98,8 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 
 			Expect(k8sClient.Create(ctx, namespace)).To(Succeed())
 
+			resourceVersion := namespace.ResourceVersion
+
 			By("Reconciling the created policy")
 
 			controllerReconciler := &ClusterSecurityPolicyReconciler{
@@ -108,6 +111,14 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 				NamespacedName: typeNamespacedName,
 			})
 			Expect(err).NotTo(HaveOccurred())
+
+			By("Retrieve the updated namespace")
+
+			updatedNS := &corev1.Namespace{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{
+				Name: "security-status-test",
+			}, updatedNS)).To(Succeed())
+			Expect(updatedNS.ResourceVersion).To(Equal(resourceVersion))
 
 			By("Retrieving the updated policy status")
 
@@ -154,6 +165,7 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 				targetNamespace = "security-watch-test"
 				policyName      = "restricted-workloads"
 				enforceLabel    = "pod-security.kubernetes.io/enforce"
+				unenforcedLabel = "environment"
 			)
 
 			// 1. Create a namespace to hold the namespaced policy CR.
@@ -171,6 +183,7 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 					Labels: map[string]string{
 						"security.invariant.dev/managed": "true",
 						enforceLabel:                     "restricted",
+						unenforcedLabel:                  "staging",
 					},
 				},
 			}
@@ -222,6 +235,7 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 			}, 10*time.Second, 100*time.Millisecond).Should(BeTrue())
 
 			// 6. Introduce drift using the direct test client.
+			var resourceVersion string
 			Eventually(func(g Gomega) {
 				current := &corev1.Namespace{}
 				g.Expect(k8sClient.Get(
@@ -232,6 +246,8 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 
 				current.Labels[enforceLabel] = "baseline"
 				g.Expect(k8sClient.Update(ctx, current)).To(Succeed())
+				// Update populates the object with the server's new ResourceVersion.
+				resourceVersion = current.ResourceVersion
 			}, 5*time.Second, 100*time.Millisecond).Should(Succeed())
 
 			// 7. The watch should trigger reconciliation automatically.
@@ -244,6 +260,10 @@ var _ = Describe("ClusterSecurityPolicy Controller", func() {
 				)).To(Succeed())
 
 				g.Expect(current.Labels[enforceLabel]).To(Equal("restricted"))
+				g.Expect(current.Labels[unenforcedLabel]).To(Equal("staging"))
+				driftVersion, err := strconv.ParseInt(resourceVersion, 10, 64)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(current.ResourceVersion).To(Equal(strconv.FormatInt(driftVersion+1, 10)))
 			}, 10*time.Second, 100*time.Millisecond).Should(Succeed())
 
 			// Stop the manager before the test ends.
