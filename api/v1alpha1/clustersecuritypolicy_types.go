@@ -17,41 +17,76 @@ limitations under the License.
 package v1alpha1
 
 import (
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
-// NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
-
 // ClusterSecurityPolicySpec defines the desired state of ClusterSecurityPolicy
 type ClusterSecurityPolicySpec struct {
+	// NamespaceSelector selects the namespaces to secure. It must not be empty, because an empty selector
+	// would match every namespace, including system namespaces.
 	// +required
+	// +kubebuilder:validation:XValidation:rule="(has(self.matchLabels) && size(self.matchLabels) > 0) || (has(self.matchExpressions) && size(self.matchExpressions) > 0)",message="namespaceSelector must not be empty"
+	// +kubebuilder:validation:XValidation:rule="!has(self.matchExpressions) || self.matchExpressions.all(e, e.operator in ['In', 'NotIn', 'Exists', 'DoesNotExist'])",message="matchExpressions operator must be In, NotIn, Exists or DoesNotExist"
+	// +kubebuilder:validation:XValidation:rule="!has(self.matchExpressions) || self.matchExpressions.all(e, (e.operator in ['In', 'NotIn']) == (has(e.values) && size(e.values) > 0))",message="matchExpressions values must be set for In and NotIn, and only for them"
 	NamespaceSelector metav1.LabelSelector `json:"namespaceSelector"`
 
-	// +kubebuilder:validation:Enum=baseline;restricted
+	// PodSecurity sets the Pod Security Admission labels of the selected namespaces.
+	// If it is omitted, the policy leaves those labels alone.
+	// +optional
+	PodSecurity PodSecurity `json:"podSecurity,omitzero"`
+
+	// +optional
+	NetworkPolicy NetworkPolicy `json:"networkPolicy,omitzero"`
+}
+
+type PodSecurity struct {
+	// +optional
+	// +kubebuilder:default:={level:baseline,version:latest}
+	Enforce PodSecurityMode `json:"enforce,omitzero"`
+
+	// +optional
+	// +kubebuilder:default:={level:restricted,version:latest}
+	Audit PodSecurityMode `json:"audit,omitzero"`
+
+	// +optional
+	// +kubebuilder:default:={level:restricted,version:latest}
+	Warn PodSecurityMode `json:"warn,omitzero"`
+}
+
+type PodSecurityMode struct {
 	// +required
-	Level string `json:"level,omitempty"`
+	// +kubebuilder:validation:Enum=privileged;baseline;restricted
+	Level string `json:"level"`
+
+	// +optional
+	// +kubebuilder:default=latest
+	// +kubebuilder:validation:Pattern=`^(latest|v1\.(0|[1-9][0-9]*))$`
+	Version string `json:"version,omitempty"`
+}
+
+type NetworkPolicy struct {
+	// +optional
+	DefaultDeny DefaultDenyMode `json:"defaultDeny,omitzero"`
+
+	// +optional
+	Ingress []networkingv1.NetworkPolicyIngressRule `json:"ingress,omitempty"`
+
+	// +optional
+	Egress []networkingv1.NetworkPolicyEgressRule `json:"egress,omitempty"`
+}
+
+type DefaultDenyMode struct {
+	// +kubebuilder:default=true
+	Ingress bool `json:"ingress"`
+
+	// +kubebuilder:default=true
+	Egress bool `json:"egress"`
 }
 
 // ClusterSecurityPolicyStatus defines the observed state of ClusterSecurityPolicy.
 type ClusterSecurityPolicyStatus struct {
-	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-
-	// For Kubernetes API conventions, see:
-	// https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
-
-	// conditions represent the current state of the ClusterSecurityPolicy resource.
-	// Each condition has a unique type and reflects the status of a specific aspect of the resource.
-	//
-	// Standard condition types include:
-	// - "Available": the resource is fully functional
-	// - "Progressing": the resource is being created or updated
-	// - "Degraded": the resource failed to reach or maintain its desired state
-	//
-	// The status of each condition is one of True, False, or Unknown.
-
 	// ObservedGeneration is the latest generation processed.
 	// +optional
 	// +kubebuilder:validation:Minimum=0
@@ -62,10 +97,10 @@ type ClusterSecurityPolicyStatus struct {
 	// +kubebuilder:validation:Minimum=0
 	MatchedNamespaces int32 `json:"matchedNamespaces,omitempty"`
 
-	// CompliantNamespaces is the number of compliant namespaces.
+	// UpdatedNamespaces is the number of updated namespaces.
 	// +optional
 	// +kubebuilder:validation:Minimum=0
-	CompliantNamespaces int32 `json:"compliantNamespaces,omitempty"`
+	UpdatedNamespaces int32 `json:"updatedNamespaces,omitempty"`
 
 	// Conditions describe the current reconciliation status.
 	// +optional
@@ -76,6 +111,8 @@ type ClusterSecurityPolicyStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:resource:scope=Cluster
+// +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 63",message="metadata.name must be at most 63 characters, because it is used as a label value"
 
 // ClusterSecurityPolicy is the Schema for the clustersecuritypolicies API
 type ClusterSecurityPolicy struct {
