@@ -11,7 +11,6 @@ repo: github.com/invariant-solutions-ai/cluster-security-operator
 resources:
 - api:
     crdVersion: v1
-    namespaced: true
   controller: true
   domain: invariant.dev
   group: security

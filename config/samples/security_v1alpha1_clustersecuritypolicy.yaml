@@ -1,12 +1,57 @@
 apiVersion: security.invariant.dev/v1alpha1
 kind: ClusterSecurityPolicy
 metadata:
-  labels:
-    app.kubernetes.io/name: cluster-security-operator
-    app.kubernetes.io/managed-by: kustomize
-  name: restricted-workloads
+  name: production-security
 spec:
+  # The policy applies only to namespaces that have all of these labels.
   namespaceSelector:
     matchLabels:
       security.invariant.dev/managed: "true"
-  level: baseline
+      environment: production
+
+  podSecurity:
+    enforce:
+      level: restricted
+      version: latest
+    audit:
+      level: restricted
+      version: latest
+    warn:
+      level: restricted
+      version: latest
+
+  # A baseline for every Pod in the namespace. Apps add their own NetworkPolicies for anything else they need.
+  networkPolicy:
+    defaultDeny:
+      ingress: true
+      egress: true
+    ingress:
+      # Allow traffic from Pods in the same namespace.
+      - from:
+          - podSelector: {}
+    egress:
+      # Allow traffic to Pods in the same namespace.
+      - to:
+          - podSelector: {}
+      # Allow DNS lookups. This is only a destination: the cluster's DNS Pods run in kube-system.
+      # The policy itself is not applied to kube-system.
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: kube-system
+            podSelector:
+              matchLabels:
+                k8s-app: kube-dns
+        ports:
+          - protocol: UDP
+            port: 53
+          - protocol: TCP
+            port: 53
+      # Allow PostgreSQL connections to a database outside the cluster, from every Pod in the namespace.
+      # Replace this placeholder with the address or range of your database.
+      - to:
+          - ipBlock:
+              cidr: 192.0.2.10/32
+        ports:
+          - protocol: TCP
+            port: 5432

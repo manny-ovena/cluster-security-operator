@@ -1,0 +1,63 @@
+# Scenario: limit traffic within a namespace by Pod label and port.
+#
+# Pods labeled can-send=true can connect to Pods labeled can-receive=true in the same namespace, on TCP port 8080.
+# All other traffic is blocked, except DNS lookups.
+#
+# Both ends must allow a connection, so the sender and the receiver each need their label.
+# Replies on an allowed connection always work.
+apiVersion: security.invariant.dev/v1alpha1
+kind: ClusterSecurityPolicy
+metadata:
+  name: sample-same-namespace
+spec:
+  namespaceSelector:
+    matchLabels:
+      security.invariant.dev/managed: "true"
+      environment: sample-same-namespace
+
+  podSecurity:
+    enforce:
+      level: restricted
+      version: latest
+    audit:
+      level: restricted
+      version: latest
+    warn:
+      level: restricted
+      version: latest
+
+  networkPolicy:
+    defaultDeny:
+      ingress: true
+      egress: true
+    ingress:
+      # Allow traffic from can-send Pods in the same namespace.
+      - from:
+          - podSelector:
+              matchLabels:
+                can-send: "true"
+        ports:
+          - protocol: TCP
+            port: 8080
+    egress:
+      # Allow traffic to can-receive Pods in the same namespace.
+      - to:
+          - podSelector:
+              matchLabels:
+                can-receive: "true"
+        ports:
+          - protocol: TCP
+            port: 8080
+      # Allow DNS lookups.
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: kube-system
+            podSelector:
+              matchLabels:
+                k8s-app: kube-dns
+        ports:
+          - protocol: UDP
+            port: 53
+          - protocol: TCP
+            port: 53

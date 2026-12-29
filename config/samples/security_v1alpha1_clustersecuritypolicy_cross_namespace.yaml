@@ -1,0 +1,71 @@
+# Scenario: limit traffic across namespaces by Pod label and port, in one direction.
+#
+# Label both namespaces environment=sample-cross-namespace, Pod 1 in namespace 1 can-send=true, and Pod 2 in
+# namespace 2 can-receive=true. Pod 1 can then connect to Pod 2 on TCP port 8080, but Pod 2 cannot connect to Pod 1.
+#
+# The labels are roles: any can-send Pod can connect to any can-receive Pod in the namespaces this policy selects.
+# To allow only one specific pair, see security_v1alpha1_clustersecuritypolicy_cross_namespace_exact_pair.yaml.
+apiVersion: security.invariant.dev/v1alpha1
+kind: ClusterSecurityPolicy
+metadata:
+  name: sample-cross-namespace
+spec:
+  namespaceSelector:
+    matchLabels:
+      security.invariant.dev/managed: "true"
+      environment: sample-cross-namespace
+
+  podSecurity:
+    enforce:
+      level: restricted
+      version: latest
+    audit:
+      level: restricted
+      version: latest
+    warn:
+      level: restricted
+      version: latest
+
+  networkPolicy:
+    defaultDeny:
+      ingress: true
+      egress: true
+    ingress:
+      # Allow traffic from can-send Pods in any namespace that this policy selects.
+      - from:
+          - namespaceSelector:
+              matchLabels:
+                security.invariant.dev/managed: "true"
+                environment: sample-cross-namespace
+            podSelector:
+              matchLabels:
+                can-send: "true"
+        ports:
+          - protocol: TCP
+            port: 8080
+    egress:
+      # Allow traffic to can-receive Pods in any namespace that this policy selects.
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                security.invariant.dev/managed: "true"
+                environment: sample-cross-namespace
+            podSelector:
+              matchLabels:
+                can-receive: "true"
+        ports:
+          - protocol: TCP
+            port: 8080
+      # Allow DNS lookups.
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: kube-system
+            podSelector:
+              matchLabels:
+                k8s-app: kube-dns
+        ports:
+          - protocol: UDP
+            port: 53
+          - protocol: TCP
+            port: 53

@@ -20,6 +20,7 @@ import (
 	"crypto/tls"
 	"flag"
 	"os"
+	"strings"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -50,6 +51,21 @@ func init() {
 
 	utilruntime.Must(securityv1alpha1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
+}
+
+// operatorNamespace returns the namespace this process runs in, or an empty string outside a cluster.
+func operatorNamespace() string {
+	const path = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
+	namespace, err := os.ReadFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			setupLog.Error(err, "Failed to read operator namespace", "path", path)
+			os.Exit(1)
+		}
+		setupLog.Info("Not running in a cluster, so no operator namespace is protected")
+		return ""
+	}
+	return strings.TrimSpace(string(namespace))
 }
 
 // nolint:gocyclo
@@ -145,7 +161,7 @@ func main() {
 	// generate self-signed certificates for the metrics server. While convenient for development and testing,
 	// this setup is not recommended for production.
 	//
-	// TODO(user): If you enable certManager, uncomment the following lines:
+	// To use cert-manager instead, uncomment the following lines:
 	// - [METRICS-WITH-CERTS] at config/default/kustomization.yaml to generate and use certificates
 	// managed by cert-manager for the metrics server.
 	// - [PROMETHEUS-WITH-CERTS] at config/prometheus/kustomization.yaml for TLS certification.
@@ -183,8 +199,9 @@ func main() {
 	}
 
 	if err := (&controller.ClusterSecurityPolicyReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
+		Client:            mgr.GetClient(),
+		Scheme:            mgr.GetScheme(),
+		OperatorNamespace: operatorNamespace(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "clustersecuritypolicy")
 		os.Exit(1)

@@ -1,0 +1,111 @@
+# Scenario: allow only one Pod to connect to one other Pod in a different namespace. This takes two policies.
+#
+# Label Pod 1's namespace environment=sample-pair-sender, and Pod 2's namespace environment=sample-pair-receiver.
+# Pods labeled app=pod-1 can then connect to Pods labeled app=pod-2 on TCP port 8080, but not the other way around.
+#
+# This policy is for the sending side.
+apiVersion: security.invariant.dev/v1alpha1
+kind: ClusterSecurityPolicy
+metadata:
+  name: sample-pair-sender
+spec:
+  namespaceSelector:
+    matchLabels:
+      security.invariant.dev/managed: "true"
+      environment: sample-pair-sender
+
+  podSecurity:
+    enforce:
+      level: restricted
+      version: latest
+    audit:
+      level: restricted
+      version: latest
+    warn:
+      level: restricted
+      version: latest
+
+  networkPolicy:
+    defaultDeny:
+      ingress: true
+      egress: true
+    egress:
+      # Allow traffic to pod-2 in the receiving namespace.
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                security.invariant.dev/managed: "true"
+                environment: sample-pair-receiver
+            podSelector:
+              matchLabels:
+                app: pod-2
+        ports:
+          - protocol: TCP
+            port: 8080
+      # Allow DNS lookups.
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: kube-system
+            podSelector:
+              matchLabels:
+                k8s-app: kube-dns
+        ports:
+          - protocol: UDP
+            port: 53
+          - protocol: TCP
+            port: 53
+---
+# This policy is for the receiving side of the pair.
+apiVersion: security.invariant.dev/v1alpha1
+kind: ClusterSecurityPolicy
+metadata:
+  name: sample-pair-receiver
+spec:
+  namespaceSelector:
+    matchLabels:
+      security.invariant.dev/managed: "true"
+      environment: sample-pair-receiver
+
+  podSecurity:
+    enforce:
+      level: restricted
+      version: latest
+    audit:
+      level: restricted
+      version: latest
+    warn:
+      level: restricted
+      version: latest
+
+  networkPolicy:
+    defaultDeny:
+      ingress: true
+      egress: true
+    ingress:
+      # Allow traffic from pod-1 in the sending namespace.
+      - from:
+          - namespaceSelector:
+              matchLabels:
+                security.invariant.dev/managed: "true"
+                environment: sample-pair-sender
+            podSelector:
+              matchLabels:
+                app: pod-1
+        ports:
+          - protocol: TCP
+            port: 8080
+    egress:
+      # Allow DNS lookups.
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: kube-system
+            podSelector:
+              matchLabels:
+                k8s-app: kube-dns
+        ports:
+          - protocol: UDP
+            port: 53
+          - protocol: TCP
+            port: 53

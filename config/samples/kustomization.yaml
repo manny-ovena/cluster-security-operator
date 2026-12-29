@@ -1,4 +1,7 @@
 ## Append samples of your project ##
 resources:
 - security_v1alpha1_clustersecuritypolicy.yaml
+- security_v1alpha1_clustersecuritypolicy_same_namespace.yaml
+- security_v1alpha1_clustersecuritypolicy_cross_namespace.yaml
+- security_v1alpha1_clustersecuritypolicy_cross_namespace_exact_pair.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples
